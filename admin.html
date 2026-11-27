@@ -642,7 +642,20 @@
         </div>
         <div class="form-group" id="albumMonthGroup">
           <label>Month <span class="req">*</span></label>
-          <input type="month" name="month" />
+          <!-- Two selects, not <input type="month">: Safari on macOS has no month
+               picker and falls back to a plain text box, so typing "November"
+               produced an invalid date ("November-01") on save. -->
+          <div style="display:flex; gap:.75rem;">
+            <select name="albumMonth" aria-label="Month" style="flex:2;">
+              <option value="01">January</option><option value="02">February</option>
+              <option value="03">March</option><option value="04">April</option>
+              <option value="05">May</option><option value="06">June</option>
+              <option value="07">July</option><option value="08">August</option>
+              <option value="09">September</option><option value="10">October</option>
+              <option value="11">November</option><option value="12">December</option>
+            </select>
+            <select name="albumYear" aria-label="Year" style="flex:1;"></select>
+          </div>
         </div>
         <div class="form-group" id="albumTitleGroup" style="display:none;">
           <label>Title <span class="req">*</span></label>
@@ -1846,8 +1859,18 @@
       const isMonth = form.albumType.value === 'month';
       document.getElementById('albumMonthGroup').style.display = isMonth ? 'block' : 'none';
       document.getElementById('albumTitleGroup').style.display = isMonth ? 'none' : 'block';
-      form.month.required = isMonth;
       form.title.required = !isMonth;
+    }
+
+    // Fill the Year dropdown with last year through next year, plus the
+    // album's own year when editing an older one, so it's always selectable.
+    function fillAlbumYears(selectedYear) {
+      const sel = document.getElementById('albumForm').albumYear;
+      const now = new Date().getFullYear();
+      const years = new Set([now - 1, now, now + 1, selectedYear]);
+      sel.innerHTML = [...years].sort((a, b) => a - b)
+        .map(y => `<option value="${y}">${y}</option>`).join('');
+      sel.value = String(selectedYear);
     }
     document.querySelectorAll('#albumForm input[name="albumType"]').forEach(radio => {
       radio.addEventListener('change', updateAlbumTypeUI);
@@ -1860,13 +1883,22 @@
       form.reset();
       if (album) {
         form.albumType.value = album.month ? 'month' : 'custom';
-        if (album.month) form.month.value = album.month.slice(0, 7); // "YYYY-MM-01" -> "YYYY-MM"
+        if (album.month) {
+          const [y, m] = album.month.split('-'); // "YYYY-MM-01"
+          fillAlbumYears(Number(y));
+          form.albumMonth.value = m;
+        } else {
+          fillAlbumYears(new Date().getFullYear());
+        }
         if (album.title) form.title.value = album.title;
         form.driveUrl.value  = album.drive_url;
         form.published.checked = album.published;
         form.editId.value    = album.id;
       } else {
         form.albumType.value = 'month';
+        const now = new Date();
+        fillAlbumYears(now.getFullYear());
+        form.albumMonth.value = String(now.getMonth() + 1).padStart(2, '0');
         form.published.checked = true;
         form.editId.value = '';
       }
@@ -1890,7 +1922,7 @@
       btn.textContent = 'Saving…'; btn.disabled = true;
       const isMonth = f.albumType.value === 'month';
       const payload = isMonth
-        ? { month: f.month.value + '-01', title: null, drive_url: f.driveUrl.value.trim(), published: f.published.checked }
+        ? { month: `${f.albumYear.value}-${f.albumMonth.value}-01`, title: null, drive_url: f.driveUrl.value.trim(), published: f.published.checked }
         : { month: null, title: f.title.value.trim(), drive_url: f.driveUrl.value.trim(), published: f.published.checked };
       const id = f.editId.value;
       const { error } = id
